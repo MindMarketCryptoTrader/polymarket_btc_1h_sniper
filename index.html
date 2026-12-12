@@ -1,96 +1,258 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Polymarket BTC 1H Sniper - Live Dashboard</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <title>Polymarket BTC 1H Sniper | MindMarket Labs</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card-bg: #111827;
+      --border: #1f293d;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --green: #10b981;
+      --green-glow: rgba(16, 185, 129, 0.25);
+      --red: #ef4444;
+      --red-glow: rgba(239, 68, 68, 0.25);
+      --amber: #f59e0b;
+      --amber-glow: rgba(245, 158, 11, 0.25);
+      --blue: #3b82f6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+    body { background-color: var(--bg); color: var(--text); padding: 16px; min-height: 100vh; }
+    .container { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    /* Top Bar */
+    .top-bar { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .badge-live { background: rgba(16, 185, 129, 0.15); color: var(--green); border: 1px solid var(--green); }
+    .badge-sync { background: rgba(59, 130, 246, 0.15); color: var(--blue); border: 1px solid var(--blue); }
+    .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-right: 6px; box-shadow: 0 0 8px var(--green); }
+
+    /* Meta Bar / Radar Cards */
+    .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .meta-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
+    .meta-label { font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; letter-spacing: 0.5px; margin-bottom: 4px; }
+    .meta-value { font-size: 20px; font-weight: 800; font-family: monospace; }
+    .meta-sub { font-size: 11px; color: var(--muted); margin-top: 4px; font-family: monospace; }
+
+    /* GIANT TRIGGER BANNER */
+    .trigger-banner {
+      border-radius: 16px;
+      padding: 24px;
+      text-align: center;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      overflow: hidden;
+      border: 2px solid transparent;
+    }
+    .trigger-standby { background: #131b2e; border-color: var(--border); }
+    .trigger-yes { background: #064e3b; border-color: var(--green); box-shadow: 0 0 35px var(--green-glow); }
+    .trigger-no { background: #7f1d1d; border-color: var(--red); box-shadow: 0 0 35px var(--red-glow); }
+    .trigger-locked { background: #181c26; border-color: #374151; opacity: 0.85; }
+
+    .trigger-title { font-size: 28px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; }
+    .trigger-subtitle { font-size: 13px; color: #cbd5e1; font-weight: 500; max-width: 700px; margin: 0 auto 16px; }
+
+    .trigger-targets {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      max-width: 800px;
+      margin: 0 auto;
+      background: rgba(0, 0, 0, 0.35);
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .target-box { display: flex; flex-direction: column; gap: 2px; }
+    .target-box span { font-size: 10px; text-transform: uppercase; color: #94a3b8; font-weight: 700; }
+    .target-box strong { font-size: 18px; font-family: monospace; font-weight: 800; }
+
+    /* 60-Minute Timeline */
+    .timeline-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px; }
+    .timeline-header { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 8px; font-family: monospace; }
+    .progress-bar-container { width: 100%; height: 16px; background: #1f293d; border-radius: 8px; position: relative; overflow: hidden; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, #10b981, #3b82f6); width: 0%; transition: width 1s linear; }
+    .window-marker { position: absolute; left: 20%; top: 0; bottom: 0; width: 3px; background: #ef4444; z-index: 2; box-shadow: 0 0 8px #ef4444; }
+    .timeline-legend { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 11px; margin-top: 8px; color: var(--muted); }
+
+    /* Dashboard Grid */
+    .dashboard-grid { display: grid; grid-template-columns: 1fr 1.2fr; gap: 16px; }
+    @media (max-width: 860px) { .dashboard-grid { grid-template-columns: 1fr; } }
+
+    .panel-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .panel-title { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+
+    .position-box { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+    .pos-header { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 800; font-family: monospace; margin-bottom: 8px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: monospace; }
+    th { text-align: left; padding: 8px 6px; color: var(--muted); border-bottom: 1px solid var(--border); font-size: 10px; text-transform: uppercase; }
+    td { padding: 8px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+
+    .text-green { color: var(--green); }
+    .text-red { color: var(--red); }
+    .text-amber { color: var(--amber); }
+    .text-blue { color: var(--blue); }
+  </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
-  <div class="max-w-6xl mx-auto space-y-6">
+<body>
+  <div class="container">
     
-    <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-slate-800 gap-4">
-      <div>
-        <div class="flex items-center gap-3">
-          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 animate-pulse"></span>
-            LIVE FORWARD-TEST
-          </span>
-          <span class="text-xs text-slate-400 uppercase tracking-wider font-mono">Polymarket BTC 1H • Railway 24/7</span>
+    <!-- Top Bar -->
+    <div class="top-bar">
+      <div class="brand">
+        <span class="status-dot"></span>
+        <span style="font-weight: 800; font-size: 16px; letter-spacing: 0.5px;">POLYMARKET BTC 1H SNIPER</span>
+        <span class="badge badge-live">78.8% WIN RATE MODEL</span>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center;">
+        <span class="badge badge-sync" id="syncStatus">Sincronizando Realtime...</span>
+        <span style="font-size: 11px; color: var(--muted); font-family: monospace;" id="clock">00:00:00 UTC</span>
+      </div>
+    </div>
+
+    <!-- Meta Bar / Live Scanner Radar -->
+    <div class="meta-grid">
+      <div class="meta-card">
+        <div class="meta-label">Spot BTC (Coinbase Feed)</div>
+        <div class="meta-value" id="spotBtcDisplay">$--,---.--</div>
+        <div class="meta-sub" id="marketTitleDisplay">btc-updown-1h</div>
+      </div>
+      <div class="meta-card">
+        <div class="meta-label">Orderbook YES (Bid / Ask)</div>
+        <div class="meta-value"><span class="text-green" id="yesBid">--¢</span> / <span class="text-blue" id="yesAsk">--¢</span></div>
+        <div class="meta-sub" id="yesDipStatus">Dip objetivo: ≤ 49¢</div>
+      </div>
+      <div class="meta-card">
+        <div class="meta-label">Orderbook NO (Bid / Ask)</div>
+        <div class="meta-value"><span class="text-red" id="noBid">--¢</span> / <span class="text-blue" id="noAsk">--¢</span></div>
+        <div class="meta-sub" id="noDipStatus">Dip objetivo: ≤ 49¢</div>
+      </div>
+      <div class="meta-card">
+        <div class="meta-label">Sesgo P₀ Apertura (Min 0-2.5)</div>
+        <div class="meta-value" id="biasDisplay">PENDIENTE</div>
+        <div class="meta-sub" id="biasSub">Umbral: P₀ ≥ 0.58</div>
+      </div>
+      <div class="meta-card">
+        <div class="meta-label">Capital Demo / Balance</div>
+        <div class="meta-value" id="balanceDisplay">$100.00</div>
+        <div class="meta-sub" id="winRateStats">Win Rate: 0.0% (0 trades)</div>
+      </div>
+    </div>
+
+    <!-- GIANT TRIGGER BANNER -->
+    <div class="trigger-banner trigger-standby" id="triggerBanner">
+      <div class="trigger-title" id="triggerTitle">SCANNER EN ESPERA</div>
+      <div class="trigger-subtitle" id="triggerSubtitle">
+        Fase 1: Esperando confirmación de Sesgo de Apertura (P₀ ≥ 0.58) en los primeros 2.5 min...
+      </div>
+      <div class="trigger-targets" id="triggerTargets" style="display: none;">
+        <div class="target-box">
+          <span>Precio Entrada</span>
+          <strong id="targetEntry">$0.--</strong>
         </div>
-        <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white mt-1">Quantitative Shadow Terminal</h1>
-      </div>
-      <div id="connStatus" class="text-xs font-mono text-slate-400 flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
-        <span>Conectando a Supabase...</span>
-      </div>
-    </div>
-
-    <!-- Capital & Metrics Cards -->
-    <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
-      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Capital Demo</div>
-        <div id="accBalance" class="text-2xl font-bold text-white mt-1 font-mono">$100.00</div>
-        <div id="accPnl" class="text-xs font-semibold text-slate-500 mt-1">Net: +$0.00 (0%)</div>
-      </div>
-      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Win Rate Real</div>
-        <div id="accWinRate" class="text-2xl font-bold text-emerald-400 mt-1 font-mono">0.0%</div>
-        <div id="accTradesRatio" class="text-xs text-slate-500 mt-1">0W / 0L</div>
-      </div>
-      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Total Trades</div>
-        <div id="accTotalTrades" class="text-2xl font-bold text-white mt-1 font-mono">0</div>
-        <div class="text-xs text-slate-500 mt-1">$100 / trade</div>
-      </div>
-      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Peak Balance</div>
-        <div id="accPeak" class="text-2xl font-bold text-sky-400 mt-1 font-mono">$100.00</div>
-        <div class="text-xs text-slate-500 mt-1">Pausa en: $50.00</div>
-      </div>
-      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 col-span-2 md:col-span-1">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Estado Motor</div>
-        <div id="accStatus" class="text-xl font-bold text-emerald-400 mt-1">ACTIVO</div>
-        <div class="text-xs text-slate-500 mt-1">Railway 24/7</div>
+        <div class="target-box">
+          <span class="text-green">Take Profit (+10% Neto)</span>
+          <strong id="targetTp" class="text-green">$0.55</strong>
+        </div>
+        <div class="target-box">
+          <span class="text-red">Stop Loss (-10% Neto)</span>
+          <strong id="targetSl" class="text-red">$0.45</strong>
+        </div>
+        <div class="target-box">
+          <span>Tiempo Restante Ventana</span>
+          <strong id="targetTime">12:00m</strong>
+        </div>
       </div>
     </div>
 
-    <!-- Active Trade / Trigger Banner -->
-    <div id="activeTradeBanner" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 text-center text-slate-400 transition-all">
-      <div class="flex items-center justify-center gap-2 text-sm font-mono">
-        <span class="w-2 h-2 rounded-full bg-slate-500"></span>
-        <span>Sin trade abierto en este momento. Monitoreando ticks en vivo...</span>
+    <!-- 60-Minute Timeline -->
+    <div class="timeline-card">
+      <div class="timeline-header">
+        <span>PROGRESO DE SESIÓN (VELA HORARIA 60M)</span>
+        <span id="sessionTimer">00:00 / 60:00 (Cierre: --:--)</span>
+      </div>
+      <div class="progress-bar-container">
+        <div class="window-marker" title="Cierre de Ventana Óptima (Minuto 12)"></div>
+        <div class="progress-fill" id="timelineFill"></div>
+      </div>
+      <div class="timeline-legend">
+        <span class="text-green">▲ Min 0-12: Ventana de Entrada Óptima (Dip -$0.10 tras P₀ ≥ 0.58)</span>
+        <span class="text-amber">▲ Min 13-50: Zona de Gestión (Bloqueo Estricto de Nuevas Entradas)</span>
+        <span class="text-red">▲ Min 51-60: Zona de Resolución (Riesgo Theta Acelerado)</span>
       </div>
     </div>
 
-    <!-- Trades History Table -->
-    <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-lg font-bold text-white">Historial de Auditoría en Vivo (Supabase)</h2>
-        <span id="tradesCountLabel" class="text-xs text-slate-500 font-mono">0 trades</span>
+    <!-- Dashboard Grid: Active Position & Audit History -->
+    <div class="dashboard-grid">
+      <!-- Active Position Box & Settings -->
+      <div class="panel-card">
+        <div class="panel-title">
+          <span>POSICIÓN EN CURSO (SHADOW TRADING)</span>
+          <span id="posBadge" style="font-size: 11px; background: #1e293b; padding: 2px 8px; border-radius: 4px; font-family: monospace;">SIN POSICIÓN</span>
+        </div>
+        
+        <div id="noPosBox" style="padding: 30px; text-align: center; color: var(--muted); font-size: 13px; font-family: monospace;">
+          No hay órdenes abiertas en esta hora.<br>El worker en Railway ejecutará en automático al dispararse la señal.
+        </div>
+
+        <div id="activePosBox" class="position-box" style="display: none;">
+          <div class="pos-header">
+            <span id="posDirection" class="text-green">COMPRA SÍ @ $0.48</span>
+            <span id="posPnl" class="text-green">+$0.00 (+0.0%)</span>
+          </div>
+          <div style="font-size: 12px; margin-bottom: 8px; font-family: monospace;">
+            Capital Asignado: <strong>$100.00 USD</strong> | Contratos: <strong id="posContracts">208</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: monospace; margin-bottom: 8px;">
+            <span>SL: <strong class="text-red" id="posSl">$0.450</strong></span>
+            <span>Actual: <strong id="posCurrent">$0.480</strong></span>
+            <span>TP: <strong class="text-green" id="posTp">$0.550</strong></span>
+          </div>
+        </div>
+
+        <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 11px; font-family: monospace; color: #94a3b8; line-height: 1.6;">
+          <div style="font-weight: 700; color: #fff; margin-bottom: 4px;">PARÁMETROS AUDITADOS DEL MODELO:</div>
+          • Sesgo P₀ requerido: ≥ 0.58 en minutos 0 a 2.5<br>
+          • Dip de entrada: -$0.10 (ejecución límite entre $0.42 y $0.49)<br>
+          • Take Profit: $0.55 (+10% neto sobre capital)<br>
+          • Stop Loss: $0.45 (-10% neto sobre capital)<br>
+          • Pausa de protección: Balance ≤ $50.00
+        </div>
       </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-sm text-slate-300">
-          <thead class="text-xs uppercase bg-slate-800/50 text-slate-400 font-mono">
-            <tr>
-              <th class="py-3 px-4">Hora</th>
-              <th class="py-3 px-4">Sesión</th>
-              <th class="py-3 px-4">Dirección</th>
-              <th class="py-3 px-4">Entrada</th>
-              <th class="py-3 px-4">Salida</th>
-              <th class="py-3 px-4">TP / SL</th>
-              <th class="py-3 px-4">PnL Neto</th>
-              <th class="py-3 px-4">Resultado</th>
-            </tr>
-          </thead>
-          <tbody id="tradesTableBody" class="divide-y divide-slate-800/50">
-            <tr>
-              <td colspan="8" class="text-center py-8 text-slate-500 font-mono text-xs">Cargando registros...</td>
-            </tr>
-          </tbody>
-        </table>
+
+      <!-- Trade History / Audit Log from Supabase -->
+      <div class="panel-card">
+        <div class="panel-title">
+          <span>HISTORIAL AUDITADO (SUPABASE 24/7)</span>
+          <span id="tradesCount" style="font-size: 11px; color: var(--muted); font-family: monospace;">0 trades</span>
+        </div>
+        <div style="overflow-x: auto; max-height: 280px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Hora</th>
+                <th>Sesión</th>
+                <th>Tipo</th>
+                <th>Entrada</th>
+                <th>Salida</th>
+                <th>PnL $</th>
+                <th>Resultado</th>
+              </tr>
+            </thead>
+            <tbody id="tradesTbody">
+              <tr>
+                <td colspan="7" style="text-align: center; color: var(--muted); padding: 24px;">Esperando operaciones del worker...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
 
@@ -99,129 +261,278 @@
   <script>
     const SUPABASE_URL = 'https://ncqilmahzwawueyixjgu.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_ZIfeQeB3ivSyhgZxFOgpag__JhuL696';
-    
     let client = null;
     try {
       client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-    } catch(e) {
-      console.error('Supabase init error:', e);
+    } catch(e) { console.error('Supabase init err:', e); }
+
+    // Web Audio alert
+    let audioCtx = null;
+    function playAlertBeep(freq = 600, duration = 0.2) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.frequency.value = freq;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
     }
 
-    async function fetchAccount() {
-      if (!client) return;
-      const { data, error } = await client.from('poly_shadow_account').select('*').limit(1).single();
-      if (data) {
-        document.getElementById('connStatus').innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-400">Sincronizado Realtime</span>';
-        const bal = parseFloat(data.balance);
-        const pnl = bal - 100.00;
-        const pnlPct = ((pnl / 100.00) * 100).toFixed(1);
-        
-        document.getElementById('accBalance').innerText = '$' + bal.toFixed(2);
-        const pnlEl = document.getElementById('accPnl');
-        pnlEl.innerText = 'Net: ' + (pnl >= 0 ? '+' : '') + '$' + pnl.toFixed(2) + ' (' + (pnl >= 0 ? '+' : '') + pnlPct + '%)';
-        pnlEl.className = 'text-xs font-semibold mt-1 ' + (pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+    // Live Feed Variables
+    let currentMarket = null;
+    let openingBias = null; // { direction, p0, minute }
+    let lastAudioTrigger = null;
 
-        const total = data.total_trades || 0;
-        const wins = data.wins || 0;
-        const losses = data.losses || 0;
-        const wr = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
-        document.getElementById('accWinRate').innerText = wr + '%';
-        document.getElementById('accTradesRatio').innerText = wins + 'W / ' + losses + 'L';
-        document.getElementById('accTotalTrades').innerText = total;
-        document.getElementById('accPeak').innerText = '$' + parseFloat(data.peak_balance || bal).toFixed(2);
+    async function fetchSpotBtc() {
+      try {
+        const res = await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot');
+        const data = await res.json();
+        if (data && data.data) {
+          const p = parseFloat(data.data.amount);
+          document.getElementById('spotBtcDisplay').innerText = '$' + p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+      } catch(e) {}
+    }
 
-        if (data.is_paused) {
-          document.getElementById('accStatus').innerText = 'PAUSADO';
-          document.getElementById('accStatus').className = 'text-xl font-bold text-rose-500 mt-1';
+    async function fetchPolymarketMarket() {
+      try {
+        const res = await fetch('https://gamma-api.polymarket.com/events?slug_contains=btc-updown-1h&closed=false&limit=2');
+        const data = await res.json();
+        if (!data || !data.length) return;
+        const ev = data[0];
+        const m = ev.markets && ev.markets[0];
+        if (!m) return;
+
+        let tokens = [];
+        try { tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds; } catch(e) {}
+
+        const startTime = ev.gameStartTime ? new Date(ev.gameStartTime).getTime() : (new Date(ev.endDate).getTime() - 3600000);
+        const endTime = new Date(ev.endDate).getTime();
+
+        if (!currentMarket || currentMarket.slug !== ev.slug) {
+          currentMarket = { slug: ev.slug, tokens, startTime, endTime };
+          openingBias = null;
+          document.getElementById('marketTitleDisplay').innerText = ev.slug.replace('btc-updown-1h-', '');
+        }
+
+        // Fetch Orderbooks
+        if (tokens.length >= 2) {
+          const [yesRes, noRes] = await Promise.all([
+            fetch('https://clob.polymarket.com/book?token_id=' + tokens[0]).then(r => r.json()).catch(() => null),
+            fetch('https://clob.polymarket.com/book?token_id=' + tokens[1]).then(r => r.json()).catch(() => null)
+          ]);
+
+          const yesBid = yesRes && yesRes.bids && yesRes.bids.length ? parseFloat(yesRes.bids[0].price) : null;
+          const yesAsk = yesRes && yesRes.asks && yesRes.asks.length ? parseFloat(yesRes.asks[0].price) : null;
+          const noBid = noRes && noRes.bids && noRes.bids.length ? parseFloat(noRes.bids[0].price) : null;
+          const noAsk = noRes && noRes.asks && noRes.asks.length ? parseFloat(noRes.asks[0].price) : null;
+
+          document.getElementById('yesBid').innerText = yesBid !== null ? (yesBid * 100).toFixed(0) + '¢' : '--';
+          document.getElementById('yesAsk').innerText = yesAsk !== null ? (yesAsk * 100).toFixed(0) + '¢' : '--';
+          document.getElementById('noBid').innerText = noBid !== null ? (noBid * 100).toFixed(0) + '¢' : '--';
+          document.getElementById('noAsk').innerText = noAsk !== null ? (noAsk * 100).toFixed(0) + '¢' : '--';
+
+          updateRadarLogic(yesBid, yesAsk, noBid, noAsk);
+        }
+      } catch(e) {}
+    }
+
+    function updateRadarLogic(yesBid, yesAsk, noBid, noAsk) {
+      if (!currentMarket) return;
+      const now = Date.now();
+      const elapsedMs = now - currentMarket.startTime;
+      const elapsedMin = elapsedMs / 60000;
+      const remainingMs = Math.max(0, currentMarket.endTime - now);
+      const remainingMin = remainingMs / 60000;
+
+      // Update 60M Progress Bar
+      const pct = Math.min(100, Math.max(0, (elapsedMs / 3600000) * 100));
+      document.getElementById('timelineFill').style.width = pct + '%';
+      
+      const mm = String(Math.floor(elapsedMin)).padStart(2, '0');
+      const ss = String(Math.floor((elapsedMin % 1) * 60)).padStart(2, '0');
+      document.getElementById('sessionTimer').innerText = mm + ':' + ss + ' / 60:00 (Ventana: Min 0-12)';
+
+      // 1. Fase Captura de Sesgo P0 (Minutos 0 a 2.5)
+      if (!openingBias && elapsedMin >= 0 && elapsedMin <= 2.5) {
+        if (yesBid && yesBid >= 0.58) {
+          openingBias = { direction: 'YES', p0: yesBid, minute: elapsedMin };
+        } else if (noBid && noBid >= 0.58) {
+          openingBias = { direction: 'NO', p0: noBid, minute: elapsedMin };
+        }
+      }
+
+      // Display Bias
+      const biasEl = document.getElementById('biasDisplay');
+      const biasSub = document.getElementById('biasSub');
+      if (openingBias) {
+        biasEl.innerHTML = openingBias.direction === 'YES' 
+          ? '<span class="text-green">ALCISTA (' + (openingBias.p0 * 100).toFixed(0) + '¢)</span>'
+          : '<span class="text-red">BAJISTA (' + (openingBias.p0 * 100).toFixed(0) + '¢)</span>';
+        biasSub.innerText = 'Detectado en min ' + openingBias.minute.toFixed(1);
+      } else {
+        if (elapsedMin > 2.5) {
+          biasEl.innerHTML = '<span class="text-muted">SIN SESGO FUERTE</span>';
+          biasSub.innerText = 'Descartada por P₀ < 0.58';
         } else {
-          document.getElementById('accStatus').innerText = 'ACTIVO';
-          document.getElementById('accStatus').className = 'text-xl font-bold text-emerald-400 mt-1';
+          biasEl.innerText = 'EVALUANDO...';
+          biasSub.innerText = 'Analizando P₀ en min ' + elapsedMin.toFixed(1);
+        }
+      }
+
+      // Check Window & Trigger Banner
+      const banner = document.getElementById('triggerBanner');
+      const title = document.getElementById('triggerTitle');
+      const sub = document.getElementById('triggerSubtitle');
+      const targets = document.getElementById('triggerTargets');
+
+      // Si pasaron 12 minutos -> Candado
+      if (elapsedMin > 12) {
+        banner.className = 'trigger-banner trigger-locked';
+        title.innerHTML = '🔒 VENTANA DE ENTRADA CERRADA';
+        sub.innerText = 'Minuto ' + elapsedMin.toFixed(1) + '/60 alcanzado. Prohibido entrar para proteger el 78.8% Win Rate.';
+        targets.style.display = 'none';
+        return;
+      }
+
+      // Dentro de ventana (Min 0 a 12)
+      const windowRemainingMin = Math.max(0, 12 - elapsedMin);
+      const wMm = String(Math.floor(windowRemainingMin)).padStart(2, '0');
+      const wSs = String(Math.floor((windowRemainingMin % 1) * 60)).padStart(2, '0');
+      document.getElementById('targetTime').innerText = wMm + ':' + wSs;
+
+      if (!openingBias) {
+        banner.className = 'trigger-banner trigger-standby';
+        title.innerText = 'SCANNER EN ESPERA DE SESGO';
+        sub.innerText = 'Esperando que YES o NO marque P₀ ≥ 0.58 en los primeros minutos de apertura...';
+        targets.style.display = 'none';
+        return;
+      }
+
+      // Hay sesgo confirmado, buscar Dip de -$0.10
+      const dipTarget = openingBias.p0 - 0.10;
+
+      if (openingBias.direction === 'YES') {
+        document.getElementById('yesDipStatus').innerText = 'Dip objetivo: ≤ ' + (Math.min(dipTarget, 0.49) * 100).toFixed(0) + '¢';
+        if (yesAsk && yesAsk <= Math.min(dipTarget, 0.49) && yesAsk >= 0.41) {
+          // SEÑAL DISPARADA SÍ
+          banner.className = 'trigger-banner trigger-yes';
+          title.innerHTML = '⚡ DISPARADOR ACTIVO: COMPRAR SÍ @ $' + yesAsk.toFixed(2);
+          sub.innerText = 'Dip de -$0.10 confirmado tras sesgo P₀ de $' + openingBias.p0.toFixed(2) + '. Ejecutando orden límite de TP (+10%) y SL (-10%).';
+          targets.style.display = 'grid';
+          document.getElementById('targetEntry').innerText = '$' + yesAsk.toFixed(2);
+          if (lastAudioTrigger !== 'YES') { playAlertBeep(700, 0.3); lastAudioTrigger = 'YES'; }
+        } else {
+          banner.className = 'trigger-banner trigger-standby';
+          title.innerText = 'ESCANEANDO DIP EN SÍ...';
+          sub.innerText = 'Sesgo SÍ ($' + openingBias.p0.toFixed(2) + ') activo. Esperando retroceso a ≤ $' + Math.min(dipTarget, 0.49).toFixed(2) + ' (Actual: $' + (yesAsk || '--') + ')';
+          targets.style.display = 'none';
+        }
+      } else if (openingBias.direction === 'NO') {
+        document.getElementById('noDipStatus').innerText = 'Dip objetivo: ≤ ' + (Math.min(dipTarget, 0.49) * 100).toFixed(0) + '¢';
+        if (noAsk && noAsk <= Math.min(dipTarget, 0.49) && noAsk >= 0.41) {
+          // SEÑAL DISPARADA NO
+          banner.className = 'trigger-banner trigger-no';
+          title.innerHTML = '⚡ DISPARADOR ACTIVO: COMPRAR NO @ $' + noAsk.toFixed(2);
+          sub.innerText = 'Dip de -$0.10 confirmado tras sesgo NO de $' + openingBias.p0.toFixed(2) + '. Ejecutando orden límite de TP (+10%) y SL (-10%).';
+          targets.style.display = 'grid';
+          document.getElementById('targetEntry').innerText = '$' + noAsk.toFixed(2);
+          if (lastAudioTrigger !== 'NO') { playAlertBeep(500, 0.3); lastAudioTrigger = 'NO'; }
+        } else {
+          banner.className = 'trigger-banner trigger-standby';
+          title.innerText = 'ESCANEANDO DIP EN NO...';
+          sub.innerText = 'Sesgo NO ($' + openingBias.p0.toFixed(2) + ') activo. Esperando retroceso a ≤ $' + Math.min(dipTarget, 0.49).toFixed(2) + ' (Actual: $' + (noAsk || '--') + ')';
+          targets.style.display = 'none';
         }
       }
     }
 
-    async function fetchTrades() {
+    // Sync Supabase Account & Trades
+    async function syncSupabase() {
       if (!client) return;
-      const { data, error } = await client.from('poly_shadow_trades').select('*').order('entry_time', { ascending: false }).limit(50);
-      if (data) {
-        document.getElementById('tradesCountLabel').innerText = data.length + ' trades';
-        const tbody = document.getElementById('tradesTableBody');
-        
-        // Revisar si hay un trade OPEN para el banner
-        const openTrade = data.find(t => t.result === 'OPEN');
-        const banner = document.getElementById('activeTradeBanner');
-        if (openTrade) {
-          const isYes = openTrade.direction === 'YES';
-          banner.className = 'border rounded-2xl p-6 text-center transition-all ' + (isYes ? 'bg-emerald-950/40 border-emerald-500/50' : 'bg-rose-950/40 border-rose-500/50');
-          banner.innerHTML = `
-            <div class="flex flex-col md:flex-row items-center justify-between gap-4">
-              <div class="text-left">
-                <span class="px-2 py-0.5 rounded text-xs font-bold ${isYes ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}">${openTrade.direction}</span>
-                <span class="text-sm font-mono ml-2 text-white font-bold">$${openTrade.session_slug}</span>
-              </div>
-              <div class="flex gap-6 font-mono text-sm">
-                <div>Entrada: <span class="text-white font-bold">$${parseFloat(openTrade.entry_price).toFixed(2)}</span></div>
-                <div>Target TP: <span class="text-emerald-400 font-bold">$${parseFloat(openTrade.tp_target).toFixed(2)} (+10%)</span></div>
-                <div>Corte SL: <span class="text-rose-400 font-bold">$${parseFloat(openTrade.sl_target).toFixed(2)} (-10%)</span></div>
-              </div>
-              <div class="text-xs font-bold uppercase tracking-wider text-amber-400 animate-pulse font-mono">TRADE EN CURSO</div>
-            </div>
-          `;
-        } else {
-          banner.className = 'bg-slate-900/90 border border-slate-800 rounded-2xl p-6 text-center text-slate-400';
-          banner.innerHTML = '<div class="flex items-center justify-center gap-2 text-sm font-mono"><span class="w-2 h-2 rounded-full bg-slate-500"></span><span>Sin trade abierto en este momento. Monitoreando ticks en vivo...</span></div>';
+      try {
+        const { data: acc } = await client.from('poly_shadow_account').select('*').limit(1).single();
+        if (acc) {
+          document.getElementById('syncStatus').innerText = 'Realtime Conectado';
+          document.getElementById('syncStatus').className = 'badge badge-live';
+          const bal = parseFloat(acc.balance);
+          document.getElementById('balanceDisplay').innerText = '$' + bal.toFixed(2);
+          const total = acc.total_trades || 0;
+          const wins = acc.wins || 0;
+          const losses = acc.losses || 0;
+          const wr = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
+          document.getElementById('winRateStats').innerText = 'Win Rate: ' + wr + '% (' + wins + 'W / ' + losses + 'L)';
         }
 
-        if (data.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-slate-500 font-mono text-xs">Aún no se han ejecutado trades. El worker registrará aquí cada operación.</td></tr>';
-          return;
+        const { data: trades } = await client.from('poly_shadow_trades').select('*').order('entry_time', { ascending: false }).limit(20);
+        if (trades) {
+          document.getElementById('tradesCount').innerText = trades.length + ' trades';
+          const openTrade = trades.find(t => t.result === 'OPEN');
+          const noPosBox = document.getElementById('noPosBox');
+          const activePosBox = document.getElementById('activePosBox');
+          const posBadge = document.getElementById('posBadge');
+
+          if (openTrade) {
+            noPosBox.style.display = 'none';
+            activePosBox.style.display = 'block';
+            posBadge.innerText = 'EN CURSO';
+            posBadge.style.background = '#0284c7';
+
+            document.getElementById('posDirection').innerText = 'COMPRA ' + openTrade.direction + ' @ $' + parseFloat(openTrade.entry_price).toFixed(2);
+            document.getElementById('posDirection').className = openTrade.direction === 'YES' ? 'text-green' : 'text-red';
+            document.getElementById('posSl').innerText = '$' + parseFloat(openTrade.sl_target).toFixed(2);
+            document.getElementById('posTp').innerText = '$' + parseFloat(openTrade.tp_target).toFixed(2);
+          } else {
+            noPosBox.style.display = 'block';
+            activePosBox.style.display = 'none';
+            posBadge.innerText = 'SIN POSICIÓN';
+            posBadge.style.background = '#1e293b';
+          }
+
+          if (trades.length > 0) {
+            document.getElementById('tradesTbody').innerHTML = trades.map(t => {
+              const time = new Date(t.entry_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+              const isWin = t.result === 'WIN';
+              const isLoss = t.result === 'LOSS';
+              const pnl = t.net_pnl ? (parseFloat(t.net_pnl) >= 0 ? '+' : '') + '$' + parseFloat(t.net_pnl).toFixed(2) : '--';
+              const pnlClass = isWin ? 'text-green' : (isLoss ? 'text-red' : 'text-muted');
+              const resBadge = isWin 
+                ? '<span class="badge badge-live">WIN</span>'
+                : (isLoss ? '<span class="badge" style="background:rgba(239,68,68,0.15);color:var(--red);border:1px solid var(--red);">LOSS</span>' : '<span class="badge" style="background:rgba(245,158,11,0.15);color:var(--amber);">OPEN</span>');
+
+              return `
+                <tr>
+                  <td style="color:var(--muted)">${time}</td>
+                  <td style="font-weight:700;">${t.session_slug.replace('btc-updown-1h-', '')}</td>
+                  <td class="${t.direction === 'YES' ? 'text-green' : 'text-red'}" style="font-weight:800;">${t.direction}</td>
+                  <td>$${parseFloat(t.entry_price).toFixed(2)}</td>
+                  <td>${t.exit_price ? '$' + parseFloat(t.exit_price).toFixed(2) : '--'}</td>
+                  <td class="${pnlClass}" style="font-weight:800;">${pnl}</td>
+                  <td>${resBadge}</td>
+                </tr>
+              `;
+            }).join('');
+          }
         }
-
-        tbody.innerHTML = data.map(t => {
-          const date = new Date(t.entry_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-          const isWin = t.result === 'WIN';
-          const isLoss = t.result === 'LOSS';
-          const pnlText = t.net_pnl ? (parseFloat(t.net_pnl) >= 0 ? '+' : '') + '$' + parseFloat(t.net_pnl).toFixed(2) : '--';
-          const pnlColor = isWin ? 'text-emerald-400' : (isLoss ? 'text-rose-400' : 'text-slate-400');
-          const badge = isWin 
-            ? '<span class="px-2 py-0.5 rounded text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">WIN</span>'
-            : (isLoss 
-              ? '<span class="px-2 py-0.5 rounded text-xs font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">LOSS</span>'
-              : '<span class="px-2 py-0.5 rounded text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse">OPEN</span>');
-
-          return `
-            <tr class="hover:bg-slate-800/30 font-mono text-xs">
-              <td class="py-3 px-4 text-slate-400">${date}</td>
-              <td class="py-3 px-4 text-white font-medium">${t.session_slug.replace('btc-updown-1h-', '')}</td>
-              <td class="py-3 px-4 font-bold ${t.direction === 'YES' ? 'text-emerald-400' : 'text-rose-400'}">${t.direction}</td>
-              <td class="py-3 px-4">$${parseFloat(t.entry_price).toFixed(2)}</td>
-              <td class="py-3 px-4">${t.exit_price ? '$' + parseFloat(t.exit_price).toFixed(2) : '--'}</td>
-              <td class="py-3 px-4 text-slate-400">$${parseFloat(t.tp_target).toFixed(2)} / $${parseFloat(t.sl_target).toFixed(2)}</td>
-              <td class="py-3 px-4 font-bold ${pnlColor}">${pnlText}</td>
-              <td class="py-3 px-4">${badge}</td>
-            </tr>
-          `;
-        }).join('');
-      }
+      } catch(e) {}
     }
 
-    // Polling e Init
-    fetchAccount();
-    fetchTrades();
+    // Loops
+    setInterval(fetchSpotBtc, 3000);
+    setInterval(fetchPolymarketMarket, 4000);
+    setInterval(syncSupabase, 4000);
     setInterval(() => {
-      fetchAccount();
-      fetchTrades();
-    }, 4000);
+      document.getElementById('clock').innerText = new Date().toUTCString().slice(17, 25) + ' UTC';
+    }, 1000);
 
-    // Supabase Realtime Channels
-    if (client) {
-      client.channel('public:poly_shadow_account')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'poly_shadow_account' }, fetchAccount)
-        .subscribe();
-      client.channel('public:poly_shadow_trades')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'poly_shadow_trades' }, fetchTrades)
-        .subscribe();
-    }
+    fetchSpotBtc();
+    fetchPolymarketMarket();
+    syncSupabase();
   </script>
 </body>
 </html>
