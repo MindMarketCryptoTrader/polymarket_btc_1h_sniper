@@ -63,8 +63,9 @@ async function runLoop() {
       tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds;
     } catch(e) {}
 
-    const endTime = new Date(ev.endDate).getTime();
-    const startTime = ev.startTime ? new Date(ev.startTime).getTime() : (endTime - 3600000);
+    const nextHourSec = Math.ceil(Date.now() / 3600000) * 3600;
+        const endTime = nextHourSec * 1000;
+        const startTime = endTime - 3600000;
     const elapsedMin = Math.max(0, Date.now() - startTime) / 60000;
 
     // Reset on new session
