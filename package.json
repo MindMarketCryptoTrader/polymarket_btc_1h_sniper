@@ -1,0 +1,12 @@
+{
+  "name": "polymarket-btc-1h-sniper",
+  "version": "1.0.0",
+  "description": "24/7 Quantitative Shadow Trader for Polymarket BTC 1H with Supabase Realtime",
+  "main": "worker.js",
+  "scripts": {
+    "start": "node worker.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4"
+  }
+}
