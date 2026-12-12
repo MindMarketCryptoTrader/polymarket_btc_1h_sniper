@@ -301,17 +301,18 @@
 
     async function fetchPolymarketMarket() {
       try {
-        const res = await fetch('https://gamma-api.polymarket.com/events?slug_contains=btc-updown-1h&closed=false&limit=2');
+        const res = await fetch('https://gamma-api.polymarket.com/events?series_slug=btc-up-or-down-hourly&closed=false&limit=3');
         const data = await res.json();
         if (!data || !data.length) return;
-        const ev = data[0];
+        const nowMs = Date.now();
+        const ev = data.find(e => new Date(e.endDate).getTime() > nowMs) || data[0];
         const m = ev.markets && ev.markets[0];
         if (!m) return;
 
         let tokens = [];
         try { tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds; } catch(e) {}
 
-        const startTime = ev.gameStartTime ? new Date(ev.gameStartTime).getTime() : (new Date(ev.endDate).getTime() - 3600000);
+        const startTime = ev.startTime ? new Date(ev.startTime).getTime() : (ev.gameStartTime ? new Date(ev.gameStartTime).getTime() : (new Date(ev.endDate).getTime() - 3600000));
         const endTime = new Date(ev.endDate).getTime();
 
         if (!currentMarket || currentMarket.slug !== ev.slug) {
@@ -327,9 +328,9 @@
             fetch('https://clob.polymarket.com/book?token_id=' + tokens[1]).then(r => r.json()).catch(() => null)
           ]);
 
-          const yesBid = yesRes && yesRes.bids && yesRes.bids.length ? parseFloat(yesRes.bids[0].price) : null;
+          const yesBid = yesRes && yesRes.bids && yesRes.bids.length ? parseFloat(yesRes.bids[yesRes.bids.length - 1].price) : null;
           const yesAsk = yesRes && yesRes.asks && yesRes.asks.length ? parseFloat(yesRes.asks[0].price) : null;
-          const noBid = noRes && noRes.bids && noRes.bids.length ? parseFloat(noRes.bids[0].price) : null;
+          const noBid = noRes && noRes.bids && noRes.bids.length ? parseFloat(noRes.bids[noRes.bids.length - 1].price) : null;
           const noAsk = noRes && noRes.asks && noRes.asks.length ? parseFloat(noRes.asks[0].price) : null;
 
           document.getElementById('yesBid').innerText = yesBid !== null ? (yesBid * 100).toFixed(0) + '¢' : '--';
@@ -342,6 +343,28 @@
       } catch(e) {}
     }
 
+    
+    function updateTimelineTicks() {
+      if (!currentMarket) return;
+      const now = Date.now();
+      const elapsedMs = Math.max(0, now - currentMarket.startTime);
+      const elapsedMin = elapsedMs / 60000;
+      const pct = Math.min(100, Math.max(0, (elapsedMs / 3600000) * 100));
+      document.getElementById('timelineFill').style.width = pct + '%';
+      const mm = String(Math.floor(elapsedMin)).padStart(2, '0');
+      const ss = String(Math.floor((elapsedMin % 1) * 60)).padStart(2, '0');
+      document.getElementById('sessionTimer').innerText = mm + ':' + ss + ' / 60:00 (Ventana: Min 0-12)';
+      
+      if (elapsedMin <= 12) {
+        const remMin = Math.max(0, 12 - elapsedMin);
+        const wMm = String(Math.floor(remMin)).padStart(2, '0');
+        const wSs = String(Math.floor((remMin % 1) * 60)).padStart(2, '0');
+        document.getElementById('targetTime').innerText = wMm + ':' + wSs;
+      } else {
+        document.getElementById('targetTime').innerText = '00:00';
+      }
+    }
+    
     function updateRadarLogic(yesBid, yesAsk, noBid, noAsk) {
       if (!currentMarket) return;
       const now = Date.now();
@@ -525,6 +548,7 @@
     // Loops
     setInterval(fetchSpotBtc, 3000);
     setInterval(fetchPolymarketMarket, 4000);
+    setInterval(updateTimelineTicks, 1000);
     setInterval(syncSupabase, 4000);
     setInterval(() => {
       document.getElementById('clock').innerText = new Date().toUTCString().slice(17, 25) + ' UTC';
