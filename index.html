@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Polymarket BTC 1H Sniper - Live Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen p-4 md:p-8 font-sans">
+  <div class="max-w-6xl mx-auto space-y-6">
+    
+    <!-- Header -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-slate-800 gap-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 animate-pulse"></span>
+            LIVE FORWARD-TEST
+          </span>
+          <span class="text-xs text-slate-400 uppercase tracking-wider font-mono">Polymarket BTC 1H • 24/7 Cloud</span>
+        </div>
+        <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white mt-1">Quantitative Shadow Terminal</h1>
+      </div>
+      <div id="connStatus" class="text-xs font-mono text-slate-400 flex items-center gap-2">
+        <span>Conectando a Supabase...</span>
+      </div>
+    </div>
+
+    <!-- Capital & Metrics Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Capital Demo</div>
+        <div id="accBalance" class="text-2xl font-bold text-white mt-1 font-mono">$100.00</div>
+        <div id="accPnl" class="text-xs font-semibold text-slate-500 mt-1">Net: +$0.00 (0%)</div>
+      </div>
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Win Rate Real</div>
+        <div id="accWinRate" class="text-2xl font-bold text-emerald-400 mt-1 font-mono">0.0%</div>
+        <div id="accTradesRatio" class="text-xs text-slate-500 mt-1">0W / 0L</div>
+      </div>
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Total Trades</div>
+        <div id="accTotalTrades" class="text-2xl font-bold text-white mt-1 font-mono">0</div>
+        <div class="text-xs text-slate-500 mt-1">$100 / trade</div>
+      </div>
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Drawdown Pico</div>
+        <div id="accDrawdown" class="text-2xl font-bold text-amber-400 mt-1 font-mono">$0.00</div>
+        <div class="text-xs text-slate-500 mt-1">Pausa en: $50.00</div>
+      </div>
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 col-span-2 md:col-span-1">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Estado Motor</div>
+        <div id="accStatus" class="text-xl font-bold text-emerald-400 mt-1">ACTIVO</div>
+        <div class="text-xs text-slate-500 mt-1">Railway 24/7</div>
+      </div>
+    </div>
+
+    <!-- Active Trade Banner -->
+    <div id="activeTradeBanner" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-slate-400">
+      Esperando activación de trade...
+    </div>
+
+    <!-- Trades History Table -->
+    <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-bold text-white">Historial de Auditoría en Vivo (Supabase)</h2>
+        <span class="text-xs text-slate-500 font-mono">Últimos trades</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm text-slate-300">
+          <thead class="text-xs uppercase bg-slate-800/50 text-slate-400 font-mono">
+            <tr>
+              <th class="py-3 px-4">Hora</th>
+              <th class="py-3 px-4">Sesión</th>
+              <th class="py-3 px-4">Dirección</th>
+              <th class="py-3 px-4">Entrada</th>
+              <th class="py-3 px-4">Salida</th>
+              <th class="py-3 px-4">TP / SL</th>
+              <th class="py-3 px-4">PnL Neto</th>
+              <th class="py-3 px-4">Resultado</th>
+            </tr>
+          </thead>
+          <tbody id="tradesTableBody" class="divide-y divide-slate-800/50">
+            <tr>
+              <td colspan="8" class="text-center py-8 text-slate-500 font-mono text-xs">Cargando registros...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Configuración Supabase (mindmarket-services-db)
+    const SUPABASE_URL = 'https://ncqilmahzwawueyixjgu.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcWlsbWFoendhd3VleWl4amd1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDAxNjg1NDAsImV4cCI6MjA1NTc0NDU0MH0.k8o-1025Hk1o-jS1Zf8fVb6lZ-10'; // anon key
+    
+    // Conexión
+    let supabase = null;
+    try {
+      supabase = window.supabase.createClient(SUPABASE_URL, window.SUPABASE_ANON_KEY || 'REPLACE_KEY');
+    } catch(e) {}
+
+    // Init
+  </script>
+</body>
+</html>
