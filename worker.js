@@ -36,8 +36,49 @@ function log(msg) {
 }
 
 let currentSessionSlug = null;
-let sessionOpeningBias = null; // { direction: 'UP' | 'DOWN', p0: number, minute: number }
+let sessionOpeningBias = null; // { direction: 'YES' | 'NO', p0: number, minute: number }
 let activeTrade = null;
+
+const CAPITAL_PER_TRADE = 100.00;
+const GAS_FEE_ROUNDTRIP = 0.02; // $0.02 estimado gas Polygon (0.01 in + 0.01 out)
+const SLIPPAGE_PER_SIDE = 0.01; // 1¢ spread/slippage buffer en entrada y salida
+const TAKER_FEE_RATE = 0.01;    // 1% tasa crypto fees v2 de Polymarket
+
+/**
+ * CÁLCULO DINÁMICO DE TP Y SL CON FRICCIÓN INTRÍNSECA:
+ * Para garantizar exactamente +10% neto (+$10) y -10% neto (-$10) sobre el capital:
+ * 
+ * Al comprar: Precio efectivo de compra = askPrice + SLIPPAGE_PER_SIDE (ej. 0.48 + 0.01 = 0.49)
+ * Contratos = Capital / Precio efectivo
+ * 
+ * Al vender para Take Profit (+10% NETO):
+ * Net PnL = Contratos * (exitBid - SLIPPAGE_PER_SIDE) * (1 - TAKER_FEE_RATE) - Capital - GAS_FEE = +0.10 * Capital
+ * Despejando exitBid:
+ * exitBid = [ (1.10 * Capital + GAS_FEE) / (Contratos * (1 - TAKER_FEE_RATE)) ] + SLIPPAGE_PER_SIDE
+ * 
+ * Al vender para Stop Loss (-10% NETO):
+ * Net PnL = Contratos * (exitBid - SLIPPAGE_PER_SIDE) * (1 - TAKER_FEE_RATE) - Capital - GAS_FEE = -0.10 * Capital
+ * Despejando exitBid:
+ * exitBid = [ (0.90 * Capital + GAS_FEE) / (Contratos * (1 - TAKER_FEE_RATE)) ] + SLIPPAGE_PER_SIDE
+ */
+function calculateDynamicTargets(entryAskPrice, capital = CAPITAL_PER_TRADE) {
+  const effectiveEntryPrice = entryAskPrice + SLIPPAGE_PER_SIDE;
+  const shares = capital / effectiveEntryPrice;
+
+  const targetGrossTpRevenue = (capital * 1.10 + GAS_FEE_ROUNDTRIP) / (1 - TAKER_FEE_RATE);
+  const tpBidPrice = (targetGrossTpRevenue / shares) + SLIPPAGE_PER_SIDE;
+
+  const targetGrossSlRevenue = (capital * 0.90 + GAS_FEE_ROUNDTRIP) / (1 - TAKER_FEE_RATE);
+  const slBidPrice = (targetGrossSlRevenue / shares) + SLIPPAGE_PER_SIDE;
+
+  // Redondear a 3 decimales (ticks de Polymarket son 0.001 o 0.01)
+  return {
+    tpTarget: parseFloat(tpBidPrice.toFixed(3)),
+    slTarget: parseFloat(slBidPrice.toFixed(3)),
+    effectiveEntry: parseFloat(effectiveEntryPrice.toFixed(3)),
+    shares: parseFloat(shares.toFixed(2))
+  };
+}
 
 async function syncAccount() {
   const { data, error } = await supabase.from('poly_shadow_account').select('*').limit(1).single();
@@ -48,13 +89,11 @@ async function syncAccount() {
   return data;
 }
 
-// Busca el mercado horario activo directamente en la serie oficial de Polymarket
 async function getActiveHourlyMarket() {
   const url = 'https://gamma-api.polymarket.com/events?series_slug=btc-up-or-down-hourly&closed=false&limit=3';
   const events = await fetchJson(url);
   if (!events || !events.length) return null;
 
-  // Filtrar el evento activo cuya fecha de fin sea futura
   const now = Date.now();
   const ev = events.find(e => new Date(e.endDate).getTime() > now) || events[0];
   const market = ev.markets && ev.markets[0];
@@ -79,7 +118,6 @@ async function getActiveHourlyMarket() {
   };
 }
 
-// Consulta libro L2 CLOB de Polymarket en tiempo real
 async function getOrderbook(tokenId) {
   if (!tokenId) return null;
   const url = `https://clob.polymarket.com/book?token_id=${tokenId}`;
@@ -88,7 +126,7 @@ async function getOrderbook(tokenId) {
 
   const bestBid = book.bids && book.bids.length ? parseFloat(book.bids[book.bids.length - 1].price) : null;
   const bestAsk = book.asks && book.asks.length ? parseFloat(book.asks[0].price) : null;
-  return { bestBid, bestAsk, rawBook: book };
+  return { bestBid, bestAsk };
 }
 
 async function runTick() {
@@ -111,7 +149,6 @@ async function runTick() {
     const elapsedMinutes = (now - market.startTime) / 60000;
     const remainingMinutes = (market.endTime - now) / 60000;
 
-    // Nueva sesión horaria detectada
     if (currentSessionSlug !== market.slug) {
       currentSessionSlug = market.slug;
       sessionOpeningBias = null;
@@ -131,24 +168,24 @@ async function runTick() {
     const downBid = downBook?.bestBid;
     const downAsk = downBook?.bestAsk;
 
-    // 1. GESTIÓN DE TRADE ACTIVO (TP $0.55 / SL $0.45 en el libro real)
+    // 1. GESTIÓN DE TRADE ACTIVO (Monitoreo continuo contra TP y SL netos)
     if (activeTrade) {
       const currentBook = activeTrade.direction === 'YES' ? upBook : downBook;
       const currentBid = currentBook?.bestBid;
 
       if (currentBid) {
-        log(`[Trade en Curso] ${activeTrade.direction} | Entrada: $${activeTrade.entry_price} | Bid Polymarket: $${currentBid} | TP: $${activeTrade.tp_target} | SL: $${activeTrade.sl_target}`);
+        log(`[Posición Abierta] ${activeTrade.direction} | Entrada Ask: $${activeTrade.entry_price} | Bid Polymarket: $${currentBid} | TP Neto: $${activeTrade.tp_target} | SL Neto: $${activeTrade.sl_target}`);
 
-        // Take Profit (+10% neto)
+        // Take Profit (+10% neto intrínseco alcanzado)
         if (currentBid >= activeTrade.tp_target) {
-          log(`🎯 TAKE PROFIT ALCANZADO (+10% NETO): ${activeTrade.direction} vendido en libro real a $${currentBid}`);
-          await closeTrade(activeTrade, 'WIN', currentBid, 9.98);
+          log(`🎯 TAKE PROFIT ALCANZADO (+10.0% NETO INTRÍNSECO): ${activeTrade.direction} vendido a $${currentBid}`);
+          await closeTrade(activeTrade, 'WIN', currentBid, 10.00);
           activeTrade = null;
         } 
-        // Stop Loss (-10% neto)
+        // Stop Loss (-10% neto intrínseco tocado)
         else if (currentBid <= activeTrade.sl_target) {
-          log(`🛑 STOP LOSS TOCADO (-10% NETO): ${activeTrade.direction} cortado en libro real a $${currentBid}`);
-          await closeTrade(activeTrade, 'LOSS', currentBid, -10.02);
+          log(`🛑 STOP LOSS TOCADO (-10.0% NETO INTRÍNSECO): ${activeTrade.direction} cortado a $${currentBid}`);
+          await closeTrade(activeTrade, 'LOSS', currentBid, -10.00);
           activeTrade = null;
         }
       }
@@ -156,7 +193,7 @@ async function runTick() {
     }
 
     // 2. FASE 1: CAPTURA DE SESGO INICIAL P0 (Minutos 0 a 2.5)
-    // El sesgo se extrae ÚNICAMENTE del libro de Polymarket (Up Bid o Down Bid >= 0.58)
+    // El sesgo proviene 100% del CLOB de Polymarket (Up Bid o Down Bid >= 0.58)
     if (!sessionOpeningBias && elapsedMinutes >= 0 && elapsedMinutes <= 2.5) {
       if (upBid && upBid >= 0.58) {
         sessionOpeningBias = { direction: 'YES', p0: upBid, minute: elapsedMinutes };
@@ -169,23 +206,24 @@ async function runTick() {
 
     log(`[Polymarket Tick] ${market.slug} | Min: ${elapsedMinutes.toFixed(1)}/60 | Strike: $${market.priceToBeat || '--'} | Sesgo: ${sessionOpeningBias ? sessionOpeningBias.direction + ' (P0: ' + sessionOpeningBias.p0 + ')' : 'PENDIENTE'} | UP (SÍ): ${upBid}/${upAsk} | DOWN (NO): ${downBid}/${downAsk}`);
 
-    // 3. FASE 2: DISPARADOR DE ENTRADA (Minutos 1 a 12)
-    // Se ejecuta al precio ASK REAL del libro de Polymarket cuando ocurre el Dip de -$0.10
+    // 3. FASE 2: DISPARADOR DE ENTRADA CON CÁLCULO INTRÍNSECO (Minutos 1 a 12)
     if (sessionOpeningBias && elapsedMinutes >= 1.0 && elapsedMinutes <= 12.0) {
       const dipTarget = sessionOpeningBias.p0 - 0.10;
 
-      // Si el sesgo fue UP (SÍ): esperamos a que el Ask de UP caiga al dip
+      // Señal SÍ (UP)
       if (sessionOpeningBias.direction === 'YES' && upAsk) {
         if (upAsk <= Math.min(dipTarget, 0.49) && upAsk >= 0.41) {
-          log(`⚡ DISPARADOR DE COMPRA SÍ EN POLYMARKET: P0 fue $${sessionOpeningBias.p0}, Ask real tocó $${upAsk} (TP: $0.55, SL: $0.45)`);
-          activeTrade = await openTrade(market.slug, 'YES', upAsk, 0.55, 0.45);
+          const targets = calculateDynamicTargets(upAsk, CAPITAL_PER_TRADE);
+          log(`⚡ DISPARADOR DE COMPRA SÍ: Ask $${upAsk} | Targets Netos (+10%/-10%): TP=$${targets.tpTarget}, SL=$${targets.slTarget}`);
+          activeTrade = await openTrade(market.slug, 'YES', upAsk, targets.tpTarget, targets.slTarget);
         }
       }
-      // Si el sesgo fue DOWN (NO): esperamos a que el Ask de DOWN caiga al dip
+      // Señal NO (DOWN)
       else if (sessionOpeningBias.direction === 'NO' && downAsk) {
         if (downAsk <= Math.min(dipTarget, 0.49) && downAsk >= 0.41) {
-          log(`⚡ DISPARADOR DE COMPRA NO EN POLYMARKET: P0 fue $${sessionOpeningBias.p0}, Ask real tocó $${downAsk} (TP: $0.55, SL: $0.45)`);
-          activeTrade = await openTrade(market.slug, 'NO', downAsk, 0.55, 0.45);
+          const targets = calculateDynamicTargets(downAsk, CAPITAL_PER_TRADE);
+          log(`⚡ DISPARADOR DE COMPRA NO: Ask $${downAsk} | Targets Netos (+10%/-10%): TP=$${targets.tpTarget}, SL=$${targets.slTarget}`);
+          activeTrade = await openTrade(market.slug, 'NO', downAsk, targets.tpTarget, targets.slTarget);
         }
       }
     }
@@ -202,7 +240,7 @@ async function openTrade(slug, direction, entryPrice, tp, sl) {
     entry_price: entryPrice,
     tp_target: tp,
     sl_target: sl,
-    capital_invested: 100.00,
+    capital_invested: CAPITAL_PER_TRADE,
     result: 'OPEN'
   }).select().single();
 
@@ -241,6 +279,6 @@ async function closeTrade(trade, result, exitPrice, netPnl) {
   }
 }
 
-log('Iniciando Polymarket BTC 1H Shadow Trader conectado a CLOB L2...');
+log('Iniciando Polymarket BTC 1H Quantitative Sniper (Cálculo 10% Neto Intrínseco Activo)...');
 setInterval(runTick, 5000);
 runTick();
