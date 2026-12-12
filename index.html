@@ -18,11 +18,12 @@
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 animate-pulse"></span>
             LIVE FORWARD-TEST
           </span>
-          <span class="text-xs text-slate-400 uppercase tracking-wider font-mono">Polymarket BTC 1H • 24/7 Cloud</span>
+          <span class="text-xs text-slate-400 uppercase tracking-wider font-mono">Polymarket BTC 1H • Railway 24/7</span>
         </div>
         <h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white mt-1">Quantitative Shadow Terminal</h1>
       </div>
       <div id="connStatus" class="text-xs font-mono text-slate-400 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
         <span>Conectando a Supabase...</span>
       </div>
     </div>
@@ -45,8 +46,8 @@
         <div class="text-xs text-slate-500 mt-1">$100 / trade</div>
       </div>
       <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Drawdown Pico</div>
-        <div id="accDrawdown" class="text-2xl font-bold text-amber-400 mt-1 font-mono">$0.00</div>
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Peak Balance</div>
+        <div id="accPeak" class="text-2xl font-bold text-sky-400 mt-1 font-mono">$100.00</div>
         <div class="text-xs text-slate-500 mt-1">Pausa en: $50.00</div>
       </div>
       <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 col-span-2 md:col-span-1">
@@ -56,16 +57,19 @@
       </div>
     </div>
 
-    <!-- Active Trade Banner -->
-    <div id="activeTradeBanner" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-slate-400">
-      Esperando activación de trade...
+    <!-- Active Trade / Trigger Banner -->
+    <div id="activeTradeBanner" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 text-center text-slate-400 transition-all">
+      <div class="flex items-center justify-center gap-2 text-sm font-mono">
+        <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+        <span>Sin trade abierto en este momento. Monitoreando ticks en vivo...</span>
+      </div>
     </div>
 
     <!-- Trades History Table -->
     <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6">
       <div class="flex items-center justify-between mb-4">
         <h2 class="text-lg font-bold text-white">Historial de Auditoría en Vivo (Supabase)</h2>
-        <span class="text-xs text-slate-500 font-mono">Últimos trades</span>
+        <span id="tradesCountLabel" class="text-xs text-slate-500 font-mono">0 trades</span>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-sm text-slate-300">
@@ -93,17 +97,131 @@
   </div>
 
   <script>
-    // Configuración Supabase (mindmarket-services-db)
     const SUPABASE_URL = 'https://ncqilmahzwawueyixjgu.supabase.co';
-    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5jcWlsbWFoendhd3VleWl4amd1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NDAxNjg1NDAsImV4cCI6MjA1NTc0NDU0MH0.k8o-1025Hk1o-jS1Zf8fVb6lZ-10'; // anon key
+    const SUPABASE_KEY = 'sb_publishable_ZIfeQeB3ivSyhgZxFOgpag__JhuL696';
     
-    // Conexión
-    let supabase = null;
+    let client = null;
     try {
-      supabase = window.supabase.createClient(SUPABASE_URL, window.SUPABASE_ANON_KEY || 'REPLACE_KEY');
-    } catch(e) {}
+      client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    } catch(e) {
+      console.error('Supabase init error:', e);
+    }
 
-    // Init
+    async function fetchAccount() {
+      if (!client) return;
+      const { data, error } = await client.from('poly_shadow_account').select('*').limit(1).single();
+      if (data) {
+        document.getElementById('connStatus').innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-400">Sincronizado Realtime</span>';
+        const bal = parseFloat(data.balance);
+        const pnl = bal - 100.00;
+        const pnlPct = ((pnl / 100.00) * 100).toFixed(1);
+        
+        document.getElementById('accBalance').innerText = '$' + bal.toFixed(2);
+        const pnlEl = document.getElementById('accPnl');
+        pnlEl.innerText = 'Net: ' + (pnl >= 0 ? '+' : '') + '$' + pnl.toFixed(2) + ' (' + (pnl >= 0 ? '+' : '') + pnlPct + '%)';
+        pnlEl.className = 'text-xs font-semibold mt-1 ' + (pnl >= 0 ? 'text-emerald-400' : 'text-rose-400');
+
+        const total = data.total_trades || 0;
+        const wins = data.wins || 0;
+        const losses = data.losses || 0;
+        const wr = total > 0 ? ((wins / total) * 100).toFixed(1) : '0.0';
+        document.getElementById('accWinRate').innerText = wr + '%';
+        document.getElementById('accTradesRatio').innerText = wins + 'W / ' + losses + 'L';
+        document.getElementById('accTotalTrades').innerText = total;
+        document.getElementById('accPeak').innerText = '$' + parseFloat(data.peak_balance || bal).toFixed(2);
+
+        if (data.is_paused) {
+          document.getElementById('accStatus').innerText = 'PAUSADO';
+          document.getElementById('accStatus').className = 'text-xl font-bold text-rose-500 mt-1';
+        } else {
+          document.getElementById('accStatus').innerText = 'ACTIVO';
+          document.getElementById('accStatus').className = 'text-xl font-bold text-emerald-400 mt-1';
+        }
+      }
+    }
+
+    async function fetchTrades() {
+      if (!client) return;
+      const { data, error } = await client.from('poly_shadow_trades').select('*').order('entry_time', { ascending: false }).limit(50);
+      if (data) {
+        document.getElementById('tradesCountLabel').innerText = data.length + ' trades';
+        const tbody = document.getElementById('tradesTableBody');
+        
+        // Revisar si hay un trade OPEN para el banner
+        const openTrade = data.find(t => t.result === 'OPEN');
+        const banner = document.getElementById('activeTradeBanner');
+        if (openTrade) {
+          const isYes = openTrade.direction === 'YES';
+          banner.className = 'border rounded-2xl p-6 text-center transition-all ' + (isYes ? 'bg-emerald-950/40 border-emerald-500/50' : 'bg-rose-950/40 border-rose-500/50');
+          banner.innerHTML = `
+            <div class="flex flex-col md:flex-row items-center justify-between gap-4">
+              <div class="text-left">
+                <span class="px-2 py-0.5 rounded text-xs font-bold ${isYes ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}">${openTrade.direction}</span>
+                <span class="text-sm font-mono ml-2 text-white font-bold">$${openTrade.session_slug}</span>
+              </div>
+              <div class="flex gap-6 font-mono text-sm">
+                <div>Entrada: <span class="text-white font-bold">$${parseFloat(openTrade.entry_price).toFixed(2)}</span></div>
+                <div>Target TP: <span class="text-emerald-400 font-bold">$${parseFloat(openTrade.tp_target).toFixed(2)} (+10%)</span></div>
+                <div>Corte SL: <span class="text-rose-400 font-bold">$${parseFloat(openTrade.sl_target).toFixed(2)} (-10%)</span></div>
+              </div>
+              <div class="text-xs font-bold uppercase tracking-wider text-amber-400 animate-pulse font-mono">TRADE EN CURSO</div>
+            </div>
+          `;
+        } else {
+          banner.className = 'bg-slate-900/90 border border-slate-800 rounded-2xl p-6 text-center text-slate-400';
+          banner.innerHTML = '<div class="flex items-center justify-center gap-2 text-sm font-mono"><span class="w-2 h-2 rounded-full bg-slate-500"></span><span>Sin trade abierto en este momento. Monitoreando ticks en vivo...</span></div>';
+        }
+
+        if (data.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-slate-500 font-mono text-xs">Aún no se han ejecutado trades. El worker registrará aquí cada operación.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = data.map(t => {
+          const date = new Date(t.entry_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          const isWin = t.result === 'WIN';
+          const isLoss = t.result === 'LOSS';
+          const pnlText = t.net_pnl ? (parseFloat(t.net_pnl) >= 0 ? '+' : '') + '$' + parseFloat(t.net_pnl).toFixed(2) : '--';
+          const pnlColor = isWin ? 'text-emerald-400' : (isLoss ? 'text-rose-400' : 'text-slate-400');
+          const badge = isWin 
+            ? '<span class="px-2 py-0.5 rounded text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">WIN</span>'
+            : (isLoss 
+              ? '<span class="px-2 py-0.5 rounded text-xs font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">LOSS</span>'
+              : '<span class="px-2 py-0.5 rounded text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse">OPEN</span>');
+
+          return `
+            <tr class="hover:bg-slate-800/30 font-mono text-xs">
+              <td class="py-3 px-4 text-slate-400">${date}</td>
+              <td class="py-3 px-4 text-white font-medium">${t.session_slug.replace('btc-updown-1h-', '')}</td>
+              <td class="py-3 px-4 font-bold ${t.direction === 'YES' ? 'text-emerald-400' : 'text-rose-400'}">${t.direction}</td>
+              <td class="py-3 px-4">$${parseFloat(t.entry_price).toFixed(2)}</td>
+              <td class="py-3 px-4">${t.exit_price ? '$' + parseFloat(t.exit_price).toFixed(2) : '--'}</td>
+              <td class="py-3 px-4 text-slate-400">$${parseFloat(t.tp_target).toFixed(2)} / $${parseFloat(t.sl_target).toFixed(2)}</td>
+              <td class="py-3 px-4 font-bold ${pnlColor}">${pnlText}</td>
+              <td class="py-3 px-4">${badge}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    // Polling e Init
+    fetchAccount();
+    fetchTrades();
+    setInterval(() => {
+      fetchAccount();
+      fetchTrades();
+    }, 4000);
+
+    // Supabase Realtime Channels
+    if (client) {
+      client.channel('public:poly_shadow_account')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'poly_shadow_account' }, fetchAccount)
+        .subscribe();
+      client.channel('public:poly_shadow_trades')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'poly_shadow_trades' }, fetchTrades)
+        .subscribe();
+    }
   </script>
 </body>
 </html>
