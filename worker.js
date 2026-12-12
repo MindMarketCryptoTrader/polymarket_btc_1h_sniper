@@ -36,24 +36,21 @@ async function syncAccountState(extraData = {}) {
 
 async function runLoop() {
   try {
-    const nowSec = Math.floor(Date.now() / 1000);
-    const nextHourSec = Math.ceil(nowSec / 3600) * 3600;
-    const targetSlug = 'btc-updown-1h-' + nextHourSec;
-
-    // Fetch market by calculated hourly slug
-    let ev = null;
-    const gammaRes = await getJson('https://gamma-api.polymarket.com/events?slug=' + targetSlug);
-    if (Array.isArray(gammaRes) && gammaRes.length > 0) {
-      ev = gammaRes[0];
-    } else {
-      const fallback = await getJson('https://gamma-api.polymarket.com/events?series_slug=btc-up-or-down-hourly&closed=false&limit=3');
-      if (Array.isArray(fallback) && fallback.length > 0) {
-        ev = fallback.find(e => new Date(e.endDate).getTime() > Date.now()) || fallback[0];
-      }
+    const now = Date.now();
+    const list = await getJson('https://gamma-api.polymarket.com/events?series_slug=btc-up-or-down-hourly&closed=false&limit=6');
+    if (!Array.isArray(list) || list.length === 0) {
+      console.log('[Worker] No active hourly markets found.');
+      return;
     }
 
+    const ev = list.find(e => {
+      const end = new Date(e.endDate).getTime();
+      const start = end - 3600000;
+      return now >= start && now < end;
+    }) || list[0];
+
     if (!ev || !ev.markets || !ev.markets.length) {
-      console.log('[Worker] No active hourly market found yet.');
+      console.log('[Worker] No valid market payload.');
       return;
     }
 
@@ -63,14 +60,13 @@ async function runLoop() {
       tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds;
     } catch(e) {}
 
-    // nextHourSec already declared above
-        const endTime = nextHourSec * 1000;
-        const startTime = endTime - 3600000;
-    const elapsedMin = Math.max(0, Date.now() - startTime) / 60000;
+    const endTime = new Date(ev.endDate).getTime();
+    const startTime = endTime - 3600000;
+    const elapsedMin = Math.max(0, now - startTime) / 60000;
 
     // Reset on new session
     if (!activeSession || activeSession.slug !== ev.slug) {
-      console.log('[Worker] New Hourly Session:', ev.slug);
+      console.log('[Worker] New Hourly Session:', ev.slug, ev.title);
       activeSession = { slug: ev.slug, startTime, endTime, tokens };
       openingBias = null;
       activeTrade = null;
@@ -78,7 +74,6 @@ async function runLoop() {
 
     if (tokens.length < 2) return;
 
-    // Fetch orderbooks for UP and DOWN
     const [yesRes, noRes] = await Promise.all([
       getJson('https://clob.polymarket.com/book?token_id=' + tokens[0]),
       getJson('https://clob.polymarket.com/book?token_id=' + tokens[1])
