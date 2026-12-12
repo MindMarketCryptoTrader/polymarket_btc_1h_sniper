@@ -301,7 +301,7 @@
 
     async function fetchPolymarketMarket() {
       try {
-        const res = await fetch('https://gamma-api.polymarket.com/events?series_slug=btc-up-or-down-hourly&closed=false&limit=3');
+        const res = await fetch('https://gamma-api.polymarket.com/events?slug_contains=btc-updown-1h&closed=false&limit=5');
         const data = await res.json();
         if (!data || !data.length) return;
         const nowMs = Date.now();
@@ -319,6 +319,10 @@
           currentMarket = { slug: ev.slug, tokens, startTime, endTime };
           openingBias = null;
           document.getElementById('marketTitleDisplay').innerText = ev.slug.replace('btc-updown-1h-', '');
+          if (ev.title) {
+            const timeMatch = ev.title.match(/(\d{1,2}:\d{2}[AP]M-\d{1,2}:\d{2}[AP]M ET)/);
+            if (timeMatch) document.getElementById('marketTitleDisplay').innerText = timeMatch[1];
+          }
         }
 
         // Fetch Orderbooks
