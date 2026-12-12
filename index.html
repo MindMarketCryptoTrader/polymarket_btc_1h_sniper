@@ -273,60 +273,51 @@
     // RESOLVER EVENTO EXACTO DE POLYMARKET MEDIANTE EL TIMESTAMP DETERMINÍSTICO
     async function fetchPolymarketMarket() {
       try {
-        const nowSec = Math.floor(Date.now() / 1000);
-        const nextHourSec = Math.ceil(nowSec / 3600) * 3600;
-        const targetSlug = 'btc-updown-1h-' + nextHourSec;
+        const now = Date.now();
+        // Consultar la serie horaria oficial activa
+        const res = await fetch('https://gamma-api.polymarket.com/events?series_slug=btc-up-or-down-hourly&closed=false&limit=6');
+        const list = await res.json();
+        if (!Array.isArray(list) || list.length === 0) return;
 
-        let ev = null;
-        // 1. Intentar por slug exacto calculado
-        try {
-          const res = await fetch('https://gamma-api.polymarket.com/events?slug=' + targetSlug);
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) ev = data[0];
-        } catch(e) {}
+        // Buscar el evento que está corriendo AHORA MISMO:
+        // Su endDate es en el futuro y endDate - 1 hora <= now
+        const activeEv = list.find(e => {
+          const end = new Date(e.endDate).getTime();
+          const start = end - 3600000;
+          return now >= start && now < end;
+        }) || list[0];
 
-        // 2. Si falla, fallback a series_slug oficial
-        if (!ev) {
-          const res2 = await fetch('https://gamma-api.polymarket.com/events?series_slug=btc-up-or-down-hourly&closed=false&limit=3');
-          const data2 = await res2.json();
-          if (Array.isArray(data2) && data2.length > 0) {
-            ev = data2.find(e => new Date(e.endDate).getTime() > Date.now()) || data2[0];
-          }
-        }
-
-        if (!ev || !ev.markets || !ev.markets.length) return;
-        const m = ev.markets[0];
+        if (!activeEv || !activeEv.markets || !activeEv.markets.length) return;
+        const m = activeEv.markets[0];
 
         let tokens = [];
         try {
           tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds;
         } catch(e) {}
 
-        // nextHourSec already declared above
-        const endTime = nextHourSec * 1000;
+        const endTime = new Date(activeEv.endDate).getTime();
         const startTime = endTime - 3600000;
 
-        if (!currentMarket || currentMarket.slug !== ev.slug) {
-          currentMarket = { slug: ev.slug, title: ev.title, tokens, startTime, endTime };
+        if (!currentMarket || currentMarket.slug !== activeEv.slug) {
+          currentMarket = { slug: activeEv.slug, title: activeEv.title, tokens, startTime, endTime };
           openingBias = null;
-          document.getElementById('marketSlugDisplay').innerText = ev.slug;
+          document.getElementById('marketSlugDisplay').innerText = activeEv.slug;
           
-          let titleDisplay = ev.slug;
-          if (ev.title) {
-            const timeMatch = ev.title.match(/(\d{1,2}:\d{2}[AP]M-\d{1,2}:\d{2}[AP]M ET)/);
-            titleDisplay = timeMatch ? timeMatch[1] : ev.title;
+          let titleDisplay = activeEv.slug;
+          if (activeEv.title) {
+            const timeMatch = activeEv.title.match(/(\d{1,2}:\d{2}[AP]M-\d{1,2}:\d{2}[AP]M ET)/);
+            titleDisplay = timeMatch ? timeMatch[1] : activeEv.title;
           }
           document.getElementById('marketTitleDisplay').innerText = titleDisplay;
         }
 
-        // Consultar Orderbook CLOB L2 oficial de Polymarket
+        // Consultar Orderbook CLOB L2 oficial de Polymarket para UP y DOWN
         if (tokens.length >= 2) {
           const [yesRes, noRes] = await Promise.all([
             fetch('https://clob.polymarket.com/book?token_id=' + tokens[0]).then(r => r.json()).catch(() => null),
             fetch('https://clob.polymarket.com/book?token_id=' + tokens[1]).then(r => r.json()).catch(() => null)
           ]);
 
-          // En CLOB API los bids están ordenados ascendente (el mejor bid es el último)
           const yesBid = yesRes && yesRes.bids && yesRes.bids.length ? parseFloat(yesRes.bids[yesRes.bids.length - 1].price) : null;
           const yesAsk = yesRes && yesRes.asks && yesRes.asks.length ? parseFloat(yesRes.asks[0].price) : null;
           const noBid = noRes && noRes.bids && noRes.bids.length ? parseFloat(noRes.bids[noRes.bids.length - 1].price) : null;
@@ -343,24 +334,30 @@
     }
 
     function updateTimelineTicks() {
-      if (!currentMarket) return;
       const now = Date.now();
-      const elapsedMs = Math.max(0, now - currentMarket.startTime);
+      const startTime = currentMarket ? currentMarket.startTime : (Math.floor(now / 3600000) * 3600000);
+      const elapsedMs = Math.max(0, now - startTime);
       const elapsedMin = elapsedMs / 60000;
       const pct = Math.min(100, Math.max(0, (elapsedMs / 3600000) * 100));
-      document.getElementById('timelineFill').style.width = pct + '%';
+      
+      const fillEl = document.getElementById('timelineFill');
+      if (fillEl) fillEl.style.width = pct + '%';
       
       const mm = String(Math.floor(elapsedMin)).padStart(2, '0');
       const ss = String(Math.floor((elapsedMin % 1) * 60)).padStart(2, '0');
-      document.getElementById('sessionTimer').innerText = mm + ':' + ss + ' / 60:00 (Ventana: Min 0-12)';
+      const timerEl = document.getElementById('sessionTimer');
+      if (timerEl) timerEl.innerText = mm + ':' + ss + ' / 60:00 (Ventana: Min 0-12)';
 
-      if (elapsedMin <= 12) {
-        const remMin = Math.max(0, 12 - elapsedMin);
-        const wMm = String(Math.floor(remMin)).padStart(2, '0');
-        const wSs = String(Math.floor((remMin % 1) * 60)).padStart(2, '0');
-        document.getElementById('targetTime').innerText = wMm + ':' + wSs;
-      } else {
-        document.getElementById('targetTime').innerText = '00:00';
+      const timeEl = document.getElementById('targetTime');
+      if (timeEl) {
+        if (elapsedMin <= 12) {
+          const remMin = Math.max(0, 12 - elapsedMin);
+          const wMm = String(Math.floor(remMin)).padStart(2, '0');
+          const wSs = String(Math.floor((remMin % 1) * 60)).padStart(2, '0');
+          timeEl.innerText = wMm + ':' + wSs;
+        } else {
+          timeEl.innerText = '00:00';
+        }
       }
     }
 
